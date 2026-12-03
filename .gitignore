@@ -15,4 +15,4 @@ next-env.d.ts
 src/generated/
 
 # Encrypted uploads and temp files (local storage backend)
-storage/
+/storage/
