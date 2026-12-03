@@ -468,7 +468,7 @@ export function Legend({ items, shape = "rect" }: { items: SeriesDef[]; shape?: 
   return (
     <ul
       className="text-fg-muted flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
-      aria-label="Legend"
+      aria-label="Légende"
     >
       {items.map((s) => (
         <li key={s.key} className="flex items-center gap-1.5">

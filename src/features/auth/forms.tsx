@@ -3,430 +3,397 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AnimatePresence, motion } from "motion/react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { ArrowLeft, ArrowRight, CheckCircle2, MailCheck, RotateCcw } from "lucide-react";
+import { ArrowLeft, MailCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, PasswordInput } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/controls";
-import { services, ServiceError } from "@/services";
-import { useSessionStore } from "@/stores/session";
+import { authClient, authErrorMessage } from "@/lib/auth-client";
+import { formatJoinCode, normalizeJoinCode } from "@/lib/join-code";
 import { toast } from "@/stores/toast";
-import { ease } from "@/lib/motion";
-import { AuthHeader, DemoHint, FormError, OrDivider, OtpInput, PasswordStrength, SocialButtons, passwordScore } from "./shared";
+import { AuthHeader, FormError, OtpInput, PasswordStrength, isCompleteOtp } from "./shared";
 
-const email = z.string().trim().min(1, "Enter your email address").email("That doesn't look like a valid email");
-const password = z.string().min(8, "Use at least 8 characters");
+const HOME_BY_ROLE: Record<string, string> = {
+  STUDENT: "/eleve",
+  TEACHER: "/prof",
+  SCHOOL_ADMIN: "/admin",
+  PLATFORM_ADMIN: "/admin",
+};
 
-function useSocial(next: string) {
-  const router = useRouter();
-  const setSession = useSessionStore((s) => s.setSession);
-  const [loading, setLoading] = React.useState<string | null>(null);
-  const run = async (p: "google" | "linkedin" | "apple") => {
-    setLoading(p);
-    try {
-      const s = await services.auth.signInWithProvider(p);
-      setSession(s);
-      toast.success(`Signed in with ${p === "linkedin" ? "LinkedIn" : p[0].toUpperCase() + p.slice(1)}`, {
-        description: services.mode === "mock" ? "Demo sign-in — no external provider was contacted." : undefined,
-      });
-      router.push(next);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Sign-in failed");
-      setLoading(null);
-    }
-  };
-  return { loading, run };
+/** Only same-site paths are followed after sign-in. */
+function safeNext(value: string | null): string | null {
+  return value && value.startsWith("/") && !value.startsWith("//") ? value : null;
 }
 
-/* --------------------------------- Sign in -------------------------------- */
+const email = z.email("Adresse e-mail invalide");
+const password = z
+  .string()
+  .min(10, "10 caractères minimum")
+  .max(128, "128 caractères maximum");
 
-const signInSchema = z.object({ email, password: z.string().min(1, "Enter your password"), remember: z.boolean() });
+// ── Connexion ────────────────────────────────────────────────────────────────
+
+const signInSchema = z.object({ email, password: z.string().min(1, "Mot de passe requis") });
 
 export function SignInForm() {
   const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next") || "/dashboard";
-  const setSession = useSessionStore((s) => s.setSession);
   const [error, setError] = React.useState<string | null>(null);
-  const social = useSocial(next);
-  const { register, handleSubmit, formState, watch, setValue } = useForm<z.infer<typeof signInSchema>>({
-    resolver: zodResolver(signInSchema),
-    defaultValues: { email: "", password: "", remember: true },
-  });
-  const remember = watch("remember");
+  const form = useForm({ resolver: zodResolver(signInSchema), defaultValues: { email: "", password: "" } });
 
-  const onSubmit = handleSubmit(async (v) => {
+  const onSubmit = form.handleSubmit(async (values) => {
     setError(null);
-    try {
-      const s = await services.auth.signIn(v);
-      setSession(s);
-      router.push(next);
-    } catch (e) {
-      setError(e instanceof ServiceError ? e.message : "Something went wrong. Please try again.");
+    const { data, error } = await authClient.signIn.email(values);
+    if (error) {
+      if (error.code === "EMAIL_NOT_VERIFIED") {
+        router.push(`/verifier-email?email=${encodeURIComponent(values.email)}`);
+        return;
+      }
+      setError(authErrorMessage(error));
+      return;
     }
+    const role = (data?.user as { role?: string } | undefined)?.role ?? "STUDENT";
+    router.replace(safeNext(params.get("suite")) ?? HOME_BY_ROLE[role] ?? "/");
+    router.refresh();
   });
 
   return (
     <>
-      <AuthHeader title="Welcome back" subtitle="Sign in to continue to your studio." />
-      <SocialButtons onProvider={social.run} loading={social.loading} />
-      <OrDivider />
+      <AuthHeader title="Connexion" subtitle="Retrouvez vos professeurs et vos conversations." />
       <FormError message={error} />
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        <Field label="Work email" error={formState.errors.email?.message}>
-          {(a) => <Input {...a} {...register("email")} type="email" autoComplete="email" placeholder="you@company.com" autoFocus />}
+      <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
+        <Field label="Adresse e-mail" error={form.formState.errors.email?.message}>
+          {(p) => <Input {...p} type="email" autoComplete="email" {...form.register("email")} />}
         </Field>
         <Field
-          label="Password"
-          error={formState.errors.password?.message}
+          label="Mot de passe"
+          error={form.formState.errors.password?.message}
           aside={
-            <Link href="/forgot-password" className="text-xs font-medium text-cobalt-fg hover:underline">
-              Forgot password?
+            <Link href="/mot-de-passe-oublie" className="text-cobalt-fg text-xs font-medium hover:underline">
+              Mot de passe oublié ?
             </Link>
           }
         >
-          {(a) => <PasswordInput {...a} {...register("password")} autoComplete="current-password" placeholder="••••••••" />}
+          {(p) => <PasswordInput {...p} autoComplete="current-password" {...form.register("password")} />}
         </Field>
-        <label className="flex items-center gap-2.5 text-[13px] text-fg-muted">
-          <Checkbox checked={remember} onCheckedChange={(c) => setValue("remember", c === true)} />
-          Keep me signed in for 30 days
-        </label>
-        <Button type="submit" size="lg" className="mt-2" loading={formState.isSubmitting} loadingText="Signing in…">
-          Sign in <ArrowRight />
+        <Button type="submit" size="lg" className="mt-2" loading={form.formState.isSubmitting}>
+          Se connecter
         </Button>
       </form>
-      <p className="mt-6 text-center text-sm text-fg-muted">
-        Don&apos;t have an account?{" "}
-        <Link href="/sign-up" className="font-medium text-fg hover:underline">
-          Sign up
+      <p className="text-fg-muted mt-8 text-sm">
+        Élève sans compte ?{" "}
+        <Link href="/inscription" className="text-fg font-medium hover:underline">
+          Rejoindre ma classe
         </Link>
       </p>
-      <DemoHint>
-        Demo mode: any email with an 8+ character password signs you in. Use the password <code className="font-mono">wrongpass</code> to see the error state.
-      </DemoHint>
     </>
   );
 }
 
-/* --------------------------------- Sign up -------------------------------- */
+// ── Inscription (élèves) ─────────────────────────────────────────────────────
 
 const signUpSchema = z.object({
-  name: z.string().trim().min(2, "Enter your full name"),
+  joinCode: z
+    .string()
+    .refine((v) => normalizeJoinCode(v) !== null, "Le code comporte 8 caractères, par ex. ABCD-2345"),
+  name: z.string().trim().min(2, "Indiquez votre prénom et votre nom").max(80),
   email,
-  password: password.refine((p) => passwordScore(p) >= 2, "Add upper and lower case letters, a number or a symbol"),
-  terms: z.literal(true, { error: "Please accept the terms to continue" }),
+  password,
 });
 
 export function SignUpForm() {
   const router = useRouter();
-  const setPendingEmail = useSessionStore((s) => s.setPendingEmail);
+  const params = useSearchParams();
   const [error, setError] = React.useState<string | null>(null);
-  const social = useSocial("/dashboard");
-  const { register, handleSubmit, formState, watch, setValue } = useForm<z.input<typeof signUpSchema>>({
+  const form = useForm({
     resolver: zodResolver(signUpSchema),
-    defaultValues: { name: "", email: "", password: "", terms: false as unknown as true },
+    defaultValues: { joinCode: params.get("code") ?? "", name: "", email: "", password: "" },
   });
-  const pw = watch("password");
-  const terms = watch("terms");
+  const pw = form.watch("password");
 
-  const onSubmit = handleSubmit(async (v) => {
+  const onSubmit = form.handleSubmit(async (values) => {
     setError(null);
-    try {
-      const r = await services.auth.signUp(v);
-      setPendingEmail(r.email);
-      router.push("/verify-email");
-    } catch (e) {
-      setError(e instanceof ServiceError ? e.message : "Something went wrong. Please try again.");
+    const { error } = await authClient.signUp.email({
+      name: values.name,
+      email: values.email,
+      password: values.password,
+      // Read by the server sign-up hook; decides the student's school and class.
+      joinCode: normalizeJoinCode(values.joinCode),
+    } as Parameters<typeof authClient.signUp.email>[0]);
+    if (error) {
+      setError(authErrorMessage(error));
+      return;
     }
+    router.push(`/verifier-email?email=${encodeURIComponent(values.email)}`);
   });
 
   return (
     <>
-      <AuthHeader title="Create your account" subtitle="Start free — no credit card required." />
-      <SocialButtons onProvider={social.run} loading={social.loading} />
-      <OrDivider label="or sign up with email" />
+      <AuthHeader
+        title="Rejoindre ma classe"
+        subtitle="Votre professeur vous a donné un code de classe de 8 caractères."
+      />
       <FormError message={error} />
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        <Field label="Full name" error={formState.errors.name?.message}>
-          {(a) => <Input {...a} {...register("name")} autoComplete="name" placeholder="Alex Morgan" autoFocus />}
-        </Field>
-        <Field label="Work email" error={formState.errors.email?.message}>
-          {(a) => <Input {...a} {...register("email")} type="email" autoComplete="email" placeholder="you@company.com" />}
-        </Field>
-        <Field label="Password" error={formState.errors.password?.message}>
-          {(a) => (
-            <div className="flex flex-col gap-2">
-              <PasswordInput {...a} {...register("password")} autoComplete="new-password" placeholder="At least 8 characters" />
-              <PasswordStrength value={pw} />
-            </div>
+      <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
+        <Field label="Code de classe" error={form.formState.errors.joinCode?.message}>
+          {(p) => (
+            <Input
+              {...p}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="ABCD-2345"
+              className="font-mono tracking-widest uppercase"
+              {...form.register("joinCode", {
+                onBlur: (e) => {
+                  const code = normalizeJoinCode(e.target.value);
+                  if (code) form.setValue("joinCode", formatJoinCode(code));
+                },
+              })}
+            />
           )}
         </Field>
-        <div className="flex flex-col gap-1.5">
-          <label className="flex items-start gap-2.5 text-[13px] leading-relaxed text-fg-muted">
-            <Checkbox
-              className="mt-0.5"
-              checked={!!terms}
-              onCheckedChange={(c) => setValue("terms", (c === true) as true, { shouldValidate: formState.isSubmitted })}
-              aria-invalid={formState.errors.terms ? true : undefined}
-            />
-            <span>
-              I agree to the Terms of Service and the <span className="text-fg">Responsible Use Policy</span>, including the rules on likeness and consent.
-            </span>
-          </label>
-          {formState.errors.terms && <p className="pl-7 text-xs text-danger-fg">{formState.errors.terms.message}</p>}
-        </div>
-        <Button type="submit" size="lg" className="mt-2" loading={formState.isSubmitting} loadingText="Creating account…">
-          Create account <ArrowRight />
+        <Field label="Prénom et nom" error={form.formState.errors.name?.message}>
+          {(p) => <Input {...p} autoComplete="name" {...form.register("name")} />}
+        </Field>
+        <Field label="Adresse e-mail" error={form.formState.errors.email?.message}>
+          {(p) => <Input {...p} type="email" autoComplete="email" {...form.register("email")} />}
+        </Field>
+        <Field label="Mot de passe" error={form.formState.errors.password?.message}>
+          {(p) => <PasswordInput {...p} autoComplete="new-password" {...form.register("password")} />}
+        </Field>
+        <PasswordStrength value={pw} />
+        <p className="text-fg-subtle text-xs leading-relaxed">
+          Les professeurs que vous rencontrerez ici sont des avatars créés par intelligence
+          artificielle, avec l&apos;accord des personnes représentées.
+        </p>
+        <Button type="submit" size="lg" className="mt-1" loading={form.formState.isSubmitting}>
+          Créer mon compte
         </Button>
       </form>
-      <p className="mt-6 text-center text-sm text-fg-muted">
-        Already have an account?{" "}
-        <Link href="/sign-in" className="font-medium text-fg hover:underline">
-          Sign in
+      <p className="text-fg-muted mt-8 text-sm">
+        Déjà inscrit ?{" "}
+        <Link href="/connexion" className="text-fg font-medium hover:underline">
+          Se connecter
         </Link>
       </p>
-      <DemoHint>
-        Demo mode: use an address starting with <code className="font-mono">taken@</code> to see the “account exists” state.
-      </DemoHint>
     </>
   );
 }
 
-/* ------------------------------ Verify email ------------------------------ */
+// ── Vérification de l'adresse ────────────────────────────────────────────────
 
 export function VerifyEmailForm() {
   const router = useRouter();
-  const pendingEmail = useSessionStore((s) => s.pendingEmail) ?? "your inbox";
-  const setSession = useSessionStore((s) => s.setSession);
-  const setPendingEmail = useSessionStore((s) => s.setPendingEmail);
-  const [code, setCode] = React.useState("");
+  const params = useSearchParams();
+  const address = params.get("email") ?? "";
+  const [otp, setOtp] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const [verified, setVerified] = React.useState(false);
-  const [cooldown, setCooldown] = React.useState(30);
+  const [resending, setResending] = React.useState(false);
 
-  React.useEffect(() => {
-    if (cooldown <= 0) return;
-    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
-    return () => clearTimeout(t);
-  }, [cooldown]);
+  const verify = async (code: string) => {
+    setBusy(true);
+    setError(null);
+    const { error } = await authClient.emailOtp.verifyEmail({ email: address, otp: code });
+    setBusy(false);
+    if (error) {
+      setError(authErrorMessage(error));
+      setOtp("");
+      return;
+    }
+    router.replace("/");
+    router.refresh();
+  };
 
-  const verify = React.useCallback(
-    async (c: string) => {
-      setBusy(true);
-      setError(null);
-      try {
-        const s = await services.auth.verifyEmail({ email: pendingEmail, code: c });
-        setVerified(true);
-        setSession(s);
-        setPendingEmail(null);
-        setTimeout(() => router.push("/dashboard?welcome=1"), 1400);
-      } catch (e) {
-        setError(e instanceof Error ? e.message : "Verification failed");
-        setBusy(false);
-      }
-    },
-    [pendingEmail, router, setPendingEmail, setSession],
-  );
+  const resend = async () => {
+    setResending(true);
+    const { error } = await authClient.emailOtp.sendVerificationOtp({
+      email: address,
+      type: "email-verification",
+    });
+    setResending(false);
+    if (error) setError(authErrorMessage(error));
+    else toast.success("Nouveau code envoyé");
+  };
 
-
-  return (
-    <AnimatePresence mode="wait">
-      {verified ? (
-        <motion.div key="ok" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.4, ease: ease.out }} className="flex flex-col items-center text-center">
-          <SuccessMark />
-          <h1 className="mt-6 text-2xl font-semibold tracking-tight">Email verified</h1>
-          <p className="mt-2 text-[15px] text-fg-muted">Setting up your studio…</p>
-        </motion.div>
-      ) : (
-        <motion.div key="form" exit={{ opacity: 0, y: -8 }}>
-          <div className="mb-6 flex size-12 items-center justify-center rounded-xl border border-line bg-surface shadow-xs">
-            <MailCheck className="size-5 text-fg-muted" />
-          </div>
-          <AuthHeader
-            title="Check your email"
-            subtitle={
-              <>
-                We sent a 6-digit code to <span className="font-medium text-fg">{pendingEmail}</span>. Enter it below to verify your account.
-              </>
-            }
-          />
-          <OtpInput value={code} onChange={(v) => {
-              setCode(v);
-              setError(null);
-              if (v.length === 6 && !busy && !verified) void verify(v);
-            }} invalid={!!error} disabled={busy} />
-          <AnimatePresence>
-            {error && (
-              <motion.p initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} role="alert" className="mt-3 text-[13px] text-danger-fg">
-                {error}
-              </motion.p>
-            )}
-          </AnimatePresence>
-          <Button size="lg" className="mt-6 w-full" loading={busy} loadingText="Verifying…" disabled={code.length < 6} onClick={() => verify(code)}>
-            Verify email
-          </Button>
-          <div className="mt-5 flex items-center justify-between text-sm">
-            <Link href="/sign-up" className="inline-flex items-center gap-1.5 text-fg-muted hover:text-fg">
-              <ArrowLeft className="size-4" /> Change email
-            </Link>
-            <button
-              type="button"
-              disabled={cooldown > 0}
-              onClick={async () => {
-                await services.auth.resendVerification(pendingEmail);
-                setCooldown(30);
-                toast.success("New code sent", { description: `Check ${pendingEmail}.` });
-              }}
-              className="inline-flex items-center gap-1.5 font-medium text-fg disabled:text-fg-subtle"
-            >
-              <RotateCcw className="size-3.5" />
-              {cooldown > 0 ? <span className="tabular">Resend in {cooldown}s</span> : "Resend code"}
-            </button>
-          </div>
-          <DemoHint>
-            Demo mode: any 6 digits verify. <code className="font-mono">000000</code> shows the invalid-code state.
-          </DemoHint>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
-export function SuccessMark({ className }: { className?: string }) {
-  return (
-    <div className={className}>
-      <motion.svg viewBox="0 0 64 64" className="size-16" initial="hidden" animate="show">
-        <motion.circle
-          cx="32"
-          cy="32"
-          r="29"
-          fill="none"
-          stroke="var(--success)"
-          strokeWidth="3"
-          variants={{ hidden: { pathLength: 0, opacity: 0 }, show: { pathLength: 1, opacity: 1, transition: { duration: 0.5, ease: ease.out } } }}
-        />
-        <motion.path
-          d="M20 33 L28.5 41 L44 24"
-          fill="none"
-          stroke="var(--success)"
-          strokeWidth="3.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          variants={{ hidden: { pathLength: 0 }, show: { pathLength: 1, transition: { delay: 0.35, duration: 0.35, ease: ease.out } } }}
-        />
-      </motion.svg>
-    </div>
-  );
-}
-
-/* ----------------------------- Forgot password ---------------------------- */
-
-export function ForgotPasswordForm() {
-  const [sent, setSent] = React.useState<string | null>(null);
-  const { register, handleSubmit, formState } = useForm<{ email: string }>({
-    resolver: zodResolver(z.object({ email })),
-    defaultValues: { email: "" },
-  });
-  const onSubmit = handleSubmit(async (v) => {
-    await services.auth.requestPasswordReset(v.email);
-    setSent(v.email);
-  });
-
-  return (
-    <AnimatePresence mode="wait">
-      {sent ? (
-        <motion.div key="sent" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: ease.out }}>
-          <SuccessMark className="mb-6" />
-          <AuthHeader
-            title="Check your inbox"
-            subtitle={
-              <>
-                If an account exists for <span className="font-medium text-fg">{sent}</span>, you&apos;ll receive a link to reset your password within a few minutes.
-              </>
-            }
-          />
-          <div className="flex flex-col gap-2">
-            <Button asChild size="lg" variant="secondary">
-              <Link href="/reset-password?token=demo">Open reset link (demo)</Link>
-            </Button>
-            <Button size="lg" variant="ghost" onClick={() => setSent(null)}>
-              Use a different email
-            </Button>
-          </div>
-        </motion.div>
-      ) : (
-        <motion.div key="form" exit={{ opacity: 0, y: -8 }}>
-          <AuthHeader title="Reset your password" subtitle="Enter the email you use for BEAI Studio and we'll send you a reset link." />
-          <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-            <Field label="Email" error={formState.errors.email?.message}>
-              {(a) => <Input {...a} {...register("email")} type="email" autoComplete="email" placeholder="you@company.com" autoFocus />}
-            </Field>
-            <Button type="submit" size="lg" loading={formState.isSubmitting} loadingText="Sending link…">
-              Send reset link
-            </Button>
-          </form>
-          <Link href="/sign-in" className="mt-6 inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg">
-            <ArrowLeft className="size-4" /> Back to sign in
-          </Link>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
-/* ----------------------------- Reset password ----------------------------- */
-
-const resetSchema = z
-  .object({ password, confirm: z.string() })
-  .refine((v) => v.password === v.confirm, { path: ["confirm"], message: "Passwords don't match" });
-
-export function ResetPasswordForm() {
-  const params = useSearchParams();
-  const router = useRouter();
-  const [done, setDone] = React.useState(false);
-  const { register, handleSubmit, formState, watch } = useForm<z.infer<typeof resetSchema>>({
-    resolver: zodResolver(resetSchema),
-    defaultValues: { password: "", confirm: "" },
-  });
-  const onSubmit = handleSubmit(async (v) => {
-    await services.auth.resetPassword({ token: params.get("token") ?? "", password: v.password });
-    setDone(true);
-  });
-
-  if (done)
+  if (!address) {
     return (
-      <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-        <SuccessMark className="mb-6" />
-        <AuthHeader title="Password updated" subtitle="You can now sign in with your new password." />
-        <Button size="lg" className="w-full" onClick={() => router.push("/sign-in")}>
-          Continue to sign in <ArrowRight />
+      <>
+        <AuthHeader title="Vérifier mon adresse" subtitle="Lien incomplet." />
+        <Button asChild variant="secondary">
+          <Link href="/connexion">Retour à la connexion</Link>
         </Button>
-      </motion.div>
+      </>
     );
+  }
 
   return (
     <>
-      <AuthHeader title="Choose a new password" subtitle="Make it at least 8 characters, with a mix of letters, numbers and symbols." />
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        <Field label="New password" error={formState.errors.password?.message}>
-          {(a) => (
-            <div className="flex flex-col gap-2">
-              <PasswordInput {...a} {...register("password")} autoComplete="new-password" autoFocus />
-              <PasswordStrength value={watch("password")} />
-            </div>
+      <div className="bg-cobalt-soft text-cobalt-fg mb-6 flex size-11 items-center justify-center rounded-xl">
+        <MailCheck className="size-5" />
+      </div>
+      <AuthHeader
+        title="Vérifiez votre adresse"
+        subtitle={
+          <>
+            Saisissez le code à 6 chiffres envoyé à <span className="text-fg font-medium">{address}</span>.
+          </>
+        }
+      />
+      <FormError message={error} />
+      <OtpInput
+        value={otp}
+        invalid={!!error}
+        disabled={busy}
+        onChange={(v) => {
+          setOtp(v);
+          if (isCompleteOtp(v)) void verify(v);
+        }}
+      />
+      <Button
+        size="lg"
+        className="mt-6 w-full"
+        loading={busy}
+        disabled={!isCompleteOtp(otp)}
+        onClick={() => verify(otp)}
+      >
+        Vérifier
+      </Button>
+      <p className="text-fg-muted mt-6 text-sm">
+        Pas reçu ?{" "}
+        <Button variant="link" onClick={resend} loading={resending} className="text-sm">
+          Renvoyer un code
+        </Button>
+      </p>
+    </>
+  );
+}
+
+// ── Mot de passe oublié / première connexion ─────────────────────────────────
+
+const resetSchema = z
+  .object({ otp: z.string().regex(/^\d{6}$/, "Code à 6 chiffres"), password, confirm: z.string() })
+  .refine((v) => v.password === v.confirm, {
+    path: ["confirm"],
+    message: "Les mots de passe ne correspondent pas",
+  });
+
+export function ResetPasswordFlow() {
+  const router = useRouter();
+  const [address, setAddress] = React.useState("");
+  const [step, setStep] = React.useState<"email" | "code">("email");
+  const [error, setError] = React.useState<string | null>(null);
+  const [sending, setSending] = React.useState(false);
+  const form = useForm({
+    resolver: zodResolver(resetSchema),
+    defaultValues: { otp: "", password: "", confirm: "" },
+  });
+  const pw = form.watch("password");
+  const otp = form.watch("otp");
+
+  const sendCode = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!email.safeParse(address).success) {
+      setError("Adresse e-mail invalide.");
+      return;
+    }
+    setSending(true);
+    setError(null);
+    const { error } = await authClient.emailOtp.requestPasswordReset({ email: address });
+    setSending(false);
+    if (error) {
+      setError(authErrorMessage(error));
+      return;
+    }
+    setStep("code");
+  };
+
+  const onSubmit = form.handleSubmit(async (values) => {
+    setError(null);
+    const { error } = await authClient.emailOtp.resetPassword({
+      email: address,
+      otp: values.otp,
+      password: values.password,
+    });
+    if (error) {
+      setError(authErrorMessage(error));
+      return;
+    }
+    toast.success("Mot de passe enregistré. Vous pouvez vous connecter.");
+    router.replace("/connexion");
+  });
+
+  if (step === "email") {
+    return (
+      <>
+        <AuthHeader
+          title="Choisir un mot de passe"
+          subtitle="Mot de passe oublié, ou compte créé par votre établissement : recevez un code par e-mail."
+        />
+        <FormError message={error} />
+        <form onSubmit={sendCode} className="flex flex-col gap-4" noValidate>
+          <Field label="Adresse e-mail">
+            {(p) => (
+              <Input
+                {...p}
+                type="email"
+                autoComplete="email"
+                value={address}
+                onChange={(e) => setAddress(e.target.value.trim())}
+              />
+            )}
+          </Field>
+          <Button type="submit" size="lg" loading={sending}>
+            Recevoir un code
+          </Button>
+        </form>
+        <Link
+          href="/connexion"
+          className="text-fg-muted hover:text-fg mt-8 inline-flex items-center gap-1.5 text-sm"
+        >
+          <ArrowLeft className="size-4" /> Retour à la connexion
+        </Link>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <AuthHeader
+        title="Nouveau mot de passe"
+        subtitle={
+          <>
+            Si un compte existe pour <span className="text-fg font-medium">{address}</span>, un code
+            vient d&apos;y être envoyé.
+          </>
+        }
+      />
+      <FormError message={error} />
+      <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
+        <Field label="Code reçu" error={form.formState.errors.otp?.message}>
+          {() => (
+            <OtpInput
+              value={otp}
+              invalid={!!form.formState.errors.otp}
+              onChange={(v) => form.setValue("otp", v, { shouldValidate: isCompleteOtp(v) })}
+            />
           )}
         </Field>
-        <Field label="Confirm password" error={formState.errors.confirm?.message}>
-          {(a) => <PasswordInput {...a} {...register("confirm")} autoComplete="new-password" />}
+        <Field label="Nouveau mot de passe" error={form.formState.errors.password?.message}>
+          {(p) => <PasswordInput {...p} autoComplete="new-password" {...form.register("password")} />}
         </Field>
-        <Button type="submit" size="lg" className="mt-2" loading={formState.isSubmitting} loadingText="Updating…">
-          <CheckCircle2 /> Update password
+        <PasswordStrength value={pw} />
+        <Field label="Confirmer" error={form.formState.errors.confirm?.message}>
+          {(p) => <PasswordInput {...p} autoComplete="new-password" {...form.register("confirm")} />}
+        </Field>
+        <Button type="submit" size="lg" className="mt-1" loading={form.formState.isSubmitting}>
+          Enregistrer
         </Button>
       </form>
+      <Button variant="link" className="mt-6 text-sm" onClick={() => sendCode()} loading={sending}>
+        Renvoyer un code
+      </Button>
     </>
   );
 }

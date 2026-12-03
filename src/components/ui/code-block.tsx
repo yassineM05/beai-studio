@@ -9,7 +9,7 @@ import { Button } from "./button";
 
 export function CopyButton({
   value,
-  label = "Copy",
+  label = "Copier",
   className,
   size = "icon-sm",
   variant = "ghost",
@@ -28,7 +28,7 @@ export function CopyButton({
       variant={variant}
       size={size}
       className={className}
-      aria-label={copied ? "Copied" : label}
+      aria-label={copied ? "Copié" : label}
       onClick={async (e) => {
         e.stopPropagation();
         const ok = await copyToClipboard(value);
@@ -48,7 +48,7 @@ export function CopyButton({
           className="inline-flex items-center gap-1.5"
         >
           {copied ? <Check className="text-success" /> : <Copy />}
-          {showLabel && (copied ? "Copied" : label)}
+          {showLabel && (copied ? "Copié" : label)}
         </motion.span>
       </AnimatePresence>
     </Button>

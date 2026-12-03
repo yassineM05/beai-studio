@@ -35,7 +35,7 @@ export function Dropzone({
   multiple,
   onFiles,
   onReject,
-  title = "Drop files here or browse",
+  title = "Déposez un fichier ici ou parcourez",
   hint,
   icon,
   className,
@@ -53,11 +53,11 @@ export function Dropzone({
     const ok: File[] = [];
     for (const f of files) {
       if (!matches(f, accept)) {
-        onReject?.(`“${f.name}” isn't a supported file type.`);
+        onReject?.(`« ${f.name} » : format non accepté.`);
         continue;
       }
       if (f.size > maxBytes) {
-        onReject?.(`“${f.name}” is ${formatBytes(f.size)} — the limit is ${formatBytes(maxBytes)}.`);
+        onReject?.(`« ${f.name} » pèse ${formatBytes(f.size)} — maximum ${formatBytes(maxBytes)}.`);
         continue;
       }
       ok.push(f);
@@ -70,7 +70,7 @@ export function Dropzone({
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled}
-      aria-label={typeof title === "string" ? title : "Upload files"}
+      aria-label={typeof title === "string" ? title : "Téléverser des fichiers"}
       onClick={() => !disabled && inputRef.current?.click()}
       onKeyDown={(e) => {
         if ((e.key === "Enter" || e.key === " ") && !disabled) {
@@ -140,7 +140,7 @@ export function Dropzone({
               transition={{ duration: 0.15 }}
               className="inline-block"
             >
-              {dragging ? "Release to upload" : title}
+              {dragging ? "Relâchez pour téléverser" : title}
             </motion.span>
           </AnimatePresence>
         </p>

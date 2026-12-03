@@ -22,7 +22,7 @@ export function Logo({ className, withWordmark = true }: { className?: string; w
       {withWordmark && (
         <span className="flex items-baseline gap-1 text-[15px] font-semibold tracking-tight">
           BEAI
-          <span className="font-serif text-[17px] font-normal italic tracking-normal text-fg-muted">Studio</span>
+          <span className="font-serif text-[17px] font-normal italic tracking-normal text-fg-muted">Classe</span>
         </span>
       )}
     </span>

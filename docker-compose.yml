@@ -1,0 +1,23 @@
+# Local development services. Start with: docker compose up -d
+services:
+  db:
+    # Postgres 17 with the pgvector extension (used for the RAG embeddings in later phases).
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: beai
+      POSTGRES_PASSWORD: beai_dev_only
+      POSTGRES_DB: beai
+    ports:
+      - "5433:5432"
+    volumes:
+      - beai-pg:/var/lib/postgresql/data
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U beai -d beai"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  beai-pg:

@@ -175,7 +175,7 @@ export function Select({
   value,
   onValueChange,
   options,
-  placeholder = "Select…",
+  placeholder = "Choisir…",
   className,
   size = "md",
   id,
@@ -303,7 +303,7 @@ export function Dialog({
             </div>
             {!hideClose && (
               <DialogPrimitive.Close asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="Close" className="-mr-2">
+                <Button variant="ghost" size="icon-sm" aria-label="Fermer" className="-mr-2">
                   <X />
                 </Button>
               </DialogPrimitive.Close>
@@ -366,7 +366,7 @@ export function Sheet({
               </DialogPrimitive.Description>
             </div>
             <DialogPrimitive.Close asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Close" className="-mr-2">
+              <Button variant="ghost" size="icon-sm" aria-label="Fermer" className="-mr-2">
                 <X />
               </Button>
             </DialogPrimitive.Close>
@@ -385,8 +385,8 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = "Confirm",
-  cancelLabel = "Cancel",
+  confirmLabel = "Confirmer",
+  cancelLabel = "Annuler",
   destructive,
   loading,
   onConfirm,

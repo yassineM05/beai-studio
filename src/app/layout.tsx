@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Instrument_Sans, Instrument_Serif, JetBrains_Mono } from "next/font/google";
+import Script from "next/script";
 import { Providers, themeScript } from "@/components/providers";
 import "./globals.css";
 
@@ -25,12 +26,13 @@ const mono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "BEAI Studio — Ethical digital humans, agents and twins",
-    template: "%s · BEAI Studio",
+    default: "BEAI Classe — vos professeurs en avatars 3D",
+    template: "%s · BEAI Classe",
   },
   description:
-    "Create AI presenters, real-time conversational agents and consented digital twins in 120+ languages — built on Building Ethical AI principles.",
-  applicationName: "BEAI Studio",
+    "Les élèves posent leurs questions à des avatars 3D de leurs professeurs (avec leur consentement) ou de grandes figures historiques, avec leur voix et leurs manières.",
+  applicationName: "BEAI Classe",
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {
@@ -43,19 +45,20 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
-      lang="en"
+      lang="fr"
       suppressHydrationWarning
       className={`${sans.variable} ${serif.variable} ${mono.variable}`}
     >
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-      </head>
       <body className="min-h-dvh">
+        {/* Sets the theme class before first paint, without a flash. */}
+        <Script id="theme" strategy="beforeInteractive">
+          {themeScript}
+        </Script>
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-inverse focus:px-3 focus:py-2 focus:text-sm focus:text-inverse-fg"
         >
-          Skip to content
+          Aller au contenu
         </a>
         <Providers>{children}</Providers>
       </body>

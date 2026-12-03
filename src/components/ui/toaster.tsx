@@ -69,7 +69,7 @@ function ToastItem({ t }: { t: Toast }) {
         type="button"
         onClick={() => dismiss(t.id)}
         className="absolute top-3 right-3 rounded-md p-1 text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
-        aria-label="Dismiss notification"
+        aria-label="Fermer la notification"
       >
         <X className="size-3.5" />
       </button>

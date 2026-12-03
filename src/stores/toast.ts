@@ -67,7 +67,7 @@ export const toast = {
       });
       return v;
     } catch (e) {
-      const fallback = e instanceof Error ? e.message : "Something went wrong";
+      const fallback = e instanceof Error ? e.message : "Une erreur est survenue";
       useToastStore.getState().update(id, {
         variant: "error",
         title: msgs.error ? (typeof msgs.error === "function" ? msgs.error(e) : msgs.error) : fallback,

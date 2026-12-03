@@ -50,7 +50,7 @@ export const PasswordInput = React.forwardRef<
         type="button"
         onClick={() => setVisible((v) => !v)}
         className="absolute inset-y-0 right-0 flex w-10 items-center justify-center rounded-r-lg text-fg-subtle transition-colors hover:text-fg"
-        aria-label={visible ? "Hide password" : "Show password"}
+        aria-label={visible ? "Masquer le mot de passe" : "Afficher le mot de passe"}
         aria-pressed={visible}
       >
         <AnimatePresence mode="wait" initial={false}>
@@ -72,7 +72,7 @@ export const PasswordInput = React.forwardRef<
 export function SearchInput({
   value,
   onChange,
-  placeholder = "Search",
+  placeholder = "Rechercher",
   className,
   shortcut,
 }: {
@@ -101,7 +101,7 @@ export function SearchInput({
             exit={{ opacity: 0, scale: 0.6 }}
             onClick={() => onChange("")}
             className="absolute top-1/2 right-2 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-fg-subtle hover:bg-surface-2 hover:text-fg"
-            aria-label="Clear search"
+            aria-label="Effacer la recherche"
           >
             <X className="size-3.5" />
           </motion.button>
@@ -143,7 +143,7 @@ export function Field({ label, hint, error, optional, aside, className, children
           {label && (
             <Label htmlFor={id}>
               {label}
-              {optional && <span className="ml-1.5 font-normal text-fg-subtle">Optional</span>}
+              {optional && <span className="ml-1.5 font-normal text-fg-subtle">Facultatif</span>}
             </Label>
           )}
           {aside}

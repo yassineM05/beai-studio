@@ -1,0 +1,589 @@
+// BEAI — talking 3D teacher avatars.
+// Table names are snake_case plurals; Prisma model names stay singular so the
+// Better Auth Prisma adapter finds `user`, `session`, `account`, `verification`.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────────── Schools & people ─────────────────────────────
+
+enum Role {
+  STUDENT
+  TEACHER
+  SCHOOL_ADMIN
+  PLATFORM_ADMIN
+}
+
+model School {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  city      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users      User[]
+  classrooms Classroom[]
+  teachers   Teacher[]
+
+  @@map("schools")
+}
+
+model Classroom {
+  id        String   @id @default(cuid())
+  schoolId  String
+  name      String
+  level     String
+  /// Code students type at sign-up to join this class. Unique across schools.
+  joinCode  String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school      School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  enrollments Enrollment[]
+  assignments TeacherAssignment[]
+
+  @@index([schoolId])
+  @@map("classrooms")
+}
+
+model Enrollment {
+  id          String   @id @default(cuid())
+  userId      String
+  classroomId String
+  createdAt   DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, classroomId])
+  @@map("enrollments")
+}
+
+// Better Auth core tables (field names must match Better Auth's defaults).
+
+model User {
+  id            String   @id
+  name          String
+  email         String   @unique
+  emailVerified Boolean  @default(false)
+  image         String?
+  role          Role     @default(STUDENT)
+  schoolId      String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  school         School?        @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  sessions       Session[]
+  accounts       Account[]
+  enrollments    Enrollment[]
+  teacherProfile Teacher?       @relation("TeacherAccount")
+  conversations  Conversation[]
+  auditLogs      AuditLog[]
+  notifications  Notification[]
+
+  @@index([schoolId])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+/// Development mailbox: OTP and invitation emails land here instead of an SMTP
+/// server when MAIL_PROVIDER=dev. Never used in production.
+model DevEmail {
+  id        String   @id @default(cuid())
+  to        String
+  subject   String
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([to, createdAt])
+  @@map("dev_emails")
+}
+
+// ───────────────────────────────── Teachers ─────────────────────────────────
+
+enum TeacherKind {
+  /// A real teacher who consented to being cloned.
+  REAL
+  /// A historical figure reconstructed by AI (Pythagore, Newton…).
+  HISTORICAL
+}
+
+enum TeacherStatus {
+  DRAFT
+  GENERATING
+  REVIEW
+  PUBLISHED
+  FAILED
+  /// Consent withdrawn: biometric data and generated assets were purged.
+  CONSENT_WITHDRAWN
+}
+
+model Teacher {
+  id          String        @id @default(cuid())
+  kind        TeacherKind
+  status      TeacherStatus @default(DRAFT)
+  displayName String
+  /// "M.", "Mme", "Pr"… shown before the name in the classroom.
+  honorific   String?
+  bio         String?
+  subjects    String[]
+  levels      String[]
+  /// BCP-47 language tags, e.g. "fr", "en", "ar".
+  languages   String[]
+  /// Null only for platform-wide historical figures.
+  schoolId    String?
+  /// Optional login of the real teacher, who may then withdraw consent themselves.
+  userId      String?       @unique
+  /// Historical figures: period and life span, shown in the classroom banner.
+  era         String?
+  birthYear   Int?
+  deathYear   Int?
+  /// Historical figures: biographical notes and references written by the
+  /// admin. Manners are generated from them and they frame the figure's
+  /// answers; never shown to students.
+  sources     String?
+  createdById String?
+  publishedAt DateTime?
+  withdrawnAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  school         School?             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user           User?               @relation("TeacherAccount", fields: [userId], references: [id], onDelete: SetNull)
+  consents       ConsentRecord[]
+  files          StoredFile[]
+  avatarAssets   AvatarAsset[]
+  voiceProfiles  VoiceProfile[]
+  mannerProfiles MannerProfile[]
+  knowledgeDocs  KnowledgeDoc[]
+  jobs           GenerationJob[]
+  assignments    TeacherAssignment[]
+  conversations  Conversation[]
+
+  @@index([schoolId, status])
+  @@index([kind, status])
+  @@map("teachers")
+}
+
+/// Which classes a teacher's avatar is offered to ("Mes profs").
+model TeacherAssignment {
+  id          String   @id @default(cuid())
+  teacherId   String
+  classroomId String
+  createdAt   DateTime @default(now())
+
+  teacher   Teacher   @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, classroomId])
+  @@map("teacher_assignments")
+}
+
+enum ConsentStatus {
+  ACTIVE
+  WITHDRAWN
+}
+
+/// Proof of consent. Kept after withdrawal (with its signed document) as the
+/// legal record; everything biometric is deleted.
+model ConsentRecord {
+  id                   String        @id @default(cuid())
+  teacherId            String
+  status               ConsentStatus @default(ACTIVE)
+  /// Version of the consent text the teacher signed.
+  termsVersion         String
+  /// What the teacher agreed to: FACE, VOICE, MANNERS, VIDEO, COURSE_MATERIALS.
+  scopes               String[]
+  signerName           String
+  signedAt             DateTime
+  signedDocumentFileId String?       @unique
+  recordedById         String?
+  recordedAt           DateTime      @default(now())
+  withdrawnAt          DateTime?
+  withdrawnById        String?
+  withdrawalReason     String?
+
+  teacher        Teacher     @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  signedDocument StoredFile? @relation("ConsentDocument", fields: [signedDocumentFileId], references: [id], onDelete: SetNull)
+
+  @@index([teacherId, status])
+  @@map("consent_records")
+}
+
+enum FileKind {
+  CONSENT_DOCUMENT
+  FACE_PHOTO
+  BODY_PHOTO
+  VOICE_SAMPLE
+  TEACHING_VIDEO
+  COURSE_MATERIAL
+  /// Historical figures: portrait, painting or statue photo.
+  REFERENCE_PORTRAIT
+  /// Produced by a pipeline (GLB, thumbnails, audio…).
+  GENERATED_ASSET
+}
+
+/// Every uploaded or generated file. Bytes live encrypted (AES-256-GCM) on the
+/// storage backend; the per-file key is wrapped with the master key.
+model StoredFile {
+  id           String   @id @default(cuid())
+  teacherId    String?
+  kind         FileKind
+  originalName String
+  mimeType     String
+  sizeBytes    BigInt
+  sha256       String
+  /// Backend-relative object key. Never exposed to clients.
+  storageKey   String   @unique
+  wrappedKey   String
+  iv           String
+  authTag      String
+  keyVersion   Int      @default(1)
+  /// Face, body, voice or video of a living person: admin-only, purged on withdrawal.
+  biometric    Boolean  @default(false)
+  durationMs   Int?
+  width        Int?
+  height       Int?
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  teacher       Teacher?       @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  consentRecord ConsentRecord? @relation("ConsentDocument")
+  avatarAsset   AvatarAsset?
+  knowledgeDoc  KnowledgeDoc?
+
+  @@index([teacherId, kind])
+  @@map("stored_files")
+}
+
+// ───────────────────────────── Generated assets ─────────────────────────────
+
+enum AssetStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+model AvatarAsset {
+  id              String      @id @default(cuid())
+  teacherId       String
+  status          AssetStatus @default(PENDING)
+  /// GLB with Mixamo-compatible skeleton, 52 ARKit blendshapes and 15 visemes.
+  fileId          String?     @unique
+  provider        String
+  providerVersion String
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  teacher Teacher     @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  file    StoredFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([teacherId])
+  @@map("avatar_assets")
+}
+
+enum VoiceKind {
+  CLONED
+  LIBRARY
+}
+
+model VoiceProfile {
+  id              String      @id @default(cuid())
+  teacherId       String
+  kind            VoiceKind
+  status          AssetStatus @default(PENDING)
+  provider        String
+  providerVersion String
+  /// Identifier on the provider side, needed to delete the voice there.
+  providerVoiceId String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@index([teacherId])
+  @@map("voice_profiles")
+}
+
+enum MannerStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum MannerSource {
+  /// Written by an admin.
+  MANUAL
+  /// Extracted from the teaching video / voice sample.
+  EXTRACTED
+  /// Generated by the LLM (historical figures).
+  GENERATED
+}
+
+/// Versioned JSON description of how a teacher speaks and moves.
+model MannerProfile {
+  id              String       @id @default(cuid())
+  teacherId       String
+  version         Int
+  schemaVersion   String
+  status          MannerStatus @default(DRAFT)
+  source          MannerSource
+  data            Json
+  provider        String?
+  providerVersion String?
+  /// Extraction confidence per section (0–1) and the extractor's warnings, shown to the reviewer.
+  confidence      Json?
+  warnings        String[]     @default([])
+  /// GenerationJob that produced it (extracted or generated profiles).
+  jobId           String?
+  createdById     String?
+  updatedById     String?
+  activatedAt     DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @default(now()) @updatedAt
+
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@unique([teacherId, version])
+  @@index([teacherId, status])
+  @@map("manner_profiles")
+}
+
+enum KnowledgeStatus {
+  PENDING
+  INDEXING
+  READY
+  FAILED
+}
+
+model KnowledgeDoc {
+  id         String          @id @default(cuid())
+  teacherId  String
+  fileId     String?         @unique
+  title      String
+  status     KnowledgeStatus @default(PENDING)
+  chunkCount Int             @default(0)
+  /// Why indexing failed or what was skipped (e.g. "PDF scanné : aucun texte").
+  error      String?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  teacher Teacher          @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  file    StoredFile?      @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  chunks  KnowledgeChunk[]
+
+  @@index([teacherId])
+  @@map("knowledge_docs")
+}
+
+/// A passage of a course material and its embedding (pgvector). The vector
+/// column has no fixed size: `model` and `dimensions` say which embedding
+/// space it belongs to, and retrieval only compares vectors of the configured
+/// model. Changing EMBEDDINGS_PROVIDER or its model means re-indexing.
+model KnowledgeChunk {
+  id         String                 @id @default(cuid())
+  docId      String
+  teacherId  String
+  position   Int
+  text       String
+  model      String
+  dimensions Int
+  embedding  Unsupported("vector")?
+  createdAt  DateTime               @default(now())
+
+  doc KnowledgeDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@index([teacherId, model])
+  @@index([docId])
+  @@map("knowledge_chunks")
+}
+
+// ─────────────────────────────── Conversations ──────────────────────────────
+
+model Conversation {
+  id        String   @id @default(cuid())
+  studentId String
+  teacherId String
+  title     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  student  User      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  teacher  Teacher   @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([studentId, teacherId])
+  @@map("conversations")
+}
+
+enum MessageRole {
+  STUDENT
+  TEACHER
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  conversationId String
+  role           MessageRole
+  text           String
+  /// Validated TutorLLM answer (segments, emotions, gestures…) for replay.
+  payload        Json?
+  createdAt      DateTime    @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+// ─────────────────────────────────── Jobs ───────────────────────────────────
+
+enum JobType {
+  AVATAR_GENERATION
+  VOICE_CLONING
+  MANNER_EXTRACTION
+  KNOWLEDGE_INDEXING
+}
+
+enum JobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+model GenerationJob {
+  id              String    @id @default(cuid())
+  teacherId       String
+  type            JobType
+  status          JobStatus @default(QUEUED)
+  /// Adapter that ran the job (e.g. "mock") and its version, for traceability.
+  provider        String?
+  providerVersion String?
+  attempts        Int       @default(0)
+  maxAttempts     Int       @default(3)
+  progress        Int       @default(0)
+  error           String?
+  input           Json?
+  output          Json?
+  requestedById   String?
+  /// Jobs created by the same generation request share a runId; the run
+  /// settles the teacher's status once all its jobs are finished.
+  runId           String?
+  /// Id of the job in the pg-boss queue (a new one for each manual retry).
+  queueJobId      String?   @unique
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  teacher Teacher @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+
+  @@index([teacherId, type])
+  @@index([status])
+  @@index([runId])
+  @@map("generation_jobs")
+}
+
+// ─────────────────────────────── Notifications ──────────────────────────────
+
+/// In-app notice (bell in the header), e.g. "avatar prêt à relire".
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  /// "generation.ready", "generation.failed"…
+  kind      String
+  tone      String    @default("neutral")
+  title     String
+  body      String?
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("notifications")
+}
+
+// ─────────────────────────────────── Audit ──────────────────────────────────
+
+/// Append-only. Survives teacher purges (targetId stays, no foreign key).
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actorRole  String?
+  action     String
+  targetType String
+  targetId   String?
+  schoolId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+  @@index([schoolId, createdAt])
+  @@map("audit_logs")
+}

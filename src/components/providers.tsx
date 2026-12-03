@@ -5,7 +5,6 @@ import { MotionConfig } from "motion/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TooltipProvider } from "@/components/ui/overlay";
 import { Toaster } from "@/components/ui/toaster";
-import { useSettingsStore } from "@/stores/settings";
 
 export type ThemePreference = "light" | "dark" | "system";
 
@@ -68,15 +67,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
         },
       }),
   );
-  const reduceMotion = useSettingsStore((s) => s.reduceMotion);
-  React.useEffect(() => {
-    document.documentElement.classList.toggle("reduce-motion", reduceMotion === "always");
-  }, [reduceMotion]);
   return (
     <QueryClientProvider client={client}>
       <ThemeProvider>
         <MotionConfig
-          reducedMotion={reduceMotion === "always" ? "always" : "user"}
+          reducedMotion="user"
           transition={{ ease: [0.22, 1, 0.36, 1] }}
         >
           <TooltipProvider>
